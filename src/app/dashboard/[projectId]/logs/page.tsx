@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { ConnectorFilter } from "@/components/connector-filter";
+import { useServiceFilter } from "@/hooks/use-service-filter";
 
 interface LogEntry {
   id: string;
@@ -15,12 +17,12 @@ interface LogEntry {
   createdAt: string;
 }
 
-export default function LogsPage() {
+function LogsContent() {
   const { projectId } = useParams<{ projectId: string }>();
+  const { service, setService } = useServiceFilter();
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [service, setService] = useState("");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -48,20 +50,20 @@ export default function LogsPage() {
 
   const totalPages = Math.ceil(total / 20);
 
+  function handleServiceChange(slug: string) {
+    setService(slug);
+    setPage(1);
+  }
+
   return (
     <div>
       <h2 className="mb-6 text-xl font-semibold">Request Logs</h2>
 
       <div className="mb-4 flex gap-3">
-        <input
-          type="text"
+        <ConnectorFilter
+          projectId={projectId}
           value={service}
-          onChange={(e) => {
-            setService(e.target.value);
-            setPage(1);
-          }}
-          placeholder="Filter by connector slug"
-          className="rounded-md border px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          onChange={handleServiceChange}
         />
         <select
           value={status}
@@ -126,5 +128,13 @@ export default function LogsPage() {
         </>
       )}
     </div>
+  );
+}
+
+export default function LogsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-zinc-500">Loading...</p>}>
+      <LogsContent />
+    </Suspense>
   );
 }

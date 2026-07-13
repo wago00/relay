@@ -124,28 +124,39 @@ async function queryBuckets(
   apiKeyIds: string[],
   since: Date,
   unit: TruncUnit,
+  serviceSlug?: string,
 ): Promise<BucketRow[]> {
   if (apiKeyIds.length === 0) return [];
+
+  const serviceFilter = serviceSlug
+    ? Prisma.sql`AND "serviceSlug" = ${serviceSlug}`
+    : Prisma.empty;
 
   return prisma.$queryRaw<BucketRow[]>`
     SELECT date_trunc(${unit}, "createdAt") AS bucket, COUNT(*)::bigint AS count
     FROM "RequestLog"
     WHERE "apiKeyId" IN (${Prisma.join(apiKeyIds)})
       AND "createdAt" >= ${since}
+      ${serviceFilter}
     GROUP BY bucket
     ORDER BY bucket ASC
   `;
 }
 
-async function queryLiveRpm(apiKeyIds: string[]): Promise<number> {
+async function queryLiveRpm(apiKeyIds: string[], serviceSlug?: string): Promise<number> {
   if (apiKeyIds.length === 0) return 0;
 
   const since = subMinutes(new Date(), 1);
+  const serviceFilter = serviceSlug
+    ? Prisma.sql`AND "serviceSlug" = ${serviceSlug}`
+    : Prisma.empty;
+
   const result = await prisma.$queryRaw<{ count: bigint }[]>`
     SELECT COUNT(*)::bigint AS count
     FROM "RequestLog"
     WHERE "apiKeyId" IN (${Prisma.join(apiKeyIds)})
       AND "createdAt" >= ${since}
+      ${serviceFilter}
   `;
   return Number(result[0]?.count ?? 0);
 }
@@ -153,10 +164,15 @@ async function queryLiveRpm(apiKeyIds: string[]): Promise<number> {
 async function querySummary(
   apiKeyIds: string[],
   since: Date,
+  serviceSlug?: string,
 ): Promise<{ totalRequests: number; avgLatencyMs: number; errorRate: number }> {
   if (apiKeyIds.length === 0) {
     return { totalRequests: 0, avgLatencyMs: 0, errorRate: 0 };
   }
+
+  const serviceFilter = serviceSlug
+    ? Prisma.sql`AND "serviceSlug" = ${serviceSlug}`
+    : Prisma.empty;
 
   const result = await prisma.$queryRaw<SummaryRow[]>`
     SELECT
@@ -166,6 +182,7 @@ async function querySummary(
     FROM "RequestLog"
     WHERE "apiKeyId" IN (${Prisma.join(apiKeyIds)})
       AND "createdAt" >= ${since}
+      ${serviceFilter}
   `;
 
   const row = result[0];
@@ -179,8 +196,16 @@ async function querySummary(
   };
 }
 
-async function queryByService(apiKeyIds: string[], since: Date): Promise<ServiceStat[]> {
+async function queryByService(
+  apiKeyIds: string[],
+  since: Date,
+  serviceSlug?: string,
+): Promise<ServiceStat[]> {
   if (apiKeyIds.length === 0) return [];
+
+  const serviceFilter = serviceSlug
+    ? Prisma.sql`AND "serviceSlug" = ${serviceSlug}`
+    : Prisma.empty;
 
   const rows = await prisma.$queryRaw<ServiceRow[]>`
     SELECT
@@ -191,6 +216,7 @@ async function queryByService(apiKeyIds: string[], since: Date): Promise<Service
     FROM "RequestLog"
     WHERE "apiKeyId" IN (${Prisma.join(apiKeyIds)})
       AND "createdAt" >= ${since}
+      ${serviceFilter}
     GROUP BY "serviceSlug"
     ORDER BY count DESC
   `;
@@ -211,8 +237,13 @@ async function queryByEndpoint(
   apiKeyIds: string[],
   since: Date,
   limit = 20,
+  serviceSlug?: string,
 ): Promise<EndpointStat[]> {
   if (apiKeyIds.length === 0) return [];
+
+  const serviceFilter = serviceSlug
+    ? Prisma.sql`AND "serviceSlug" = ${serviceSlug}`
+    : Prisma.empty;
 
   const rows = await prisma.$queryRaw<EndpointRow[]>`
     SELECT
@@ -225,6 +256,7 @@ async function queryByEndpoint(
     FROM "RequestLog"
     WHERE "apiKeyId" IN (${Prisma.join(apiKeyIds)})
       AND "createdAt" >= ${since}
+      ${serviceFilter}
     GROUP BY "serviceSlug", "method", "path"
     ORDER BY count DESC
     LIMIT ${limit}
@@ -262,7 +294,11 @@ function emptyKpiResponse(period: KpiPeriod): KpiResponse {
   };
 }
 
-export async function getKpiData(projectId: string, period: KpiPeriod = "60m"): Promise<KpiResponse> {
+export async function getKpiData(
+  projectId: string,
+  period: KpiPeriod = "60m",
+  serviceSlug?: string,
+): Promise<KpiResponse> {
   const apiKeyIds = await getProjectApiKeyIds(projectId);
   if (apiKeyIds.length === 0) {
     return emptyKpiResponse(period);
@@ -282,14 +318,14 @@ export async function getKpiData(projectId: string, period: KpiPeriod = "60m"): 
     byService,
     byEndpoint,
   ] = await Promise.all([
-    queryLiveRpm(apiKeyIds),
+    queryLiveRpm(apiKeyIds, serviceSlug),
     getProjectRpmLimit(projectId),
-    querySummary(apiKeyIds, since),
-    queryBuckets(apiKeyIds, since, truncUnit),
-    queryBuckets(apiKeyIds, subHours(now, 24), "hour"),
-    queryBuckets(apiKeyIds, subDays(now, 7), "day"),
-    queryByService(apiKeyIds, since),
-    queryByEndpoint(apiKeyIds, since),
+    querySummary(apiKeyIds, since, serviceSlug),
+    queryBuckets(apiKeyIds, since, truncUnit, serviceSlug),
+    queryBuckets(apiKeyIds, subHours(now, 24), "hour", serviceSlug),
+    queryBuckets(apiKeyIds, subDays(now, 7), "day", serviceSlug),
+    queryByService(apiKeyIds, since, serviceSlug),
+    queryByEndpoint(apiKeyIds, since, 20, serviceSlug),
   ]);
 
   const rpmSeries = fillEmptyBuckets(bucketRows, since, now, truncUnit);

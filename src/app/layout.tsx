@@ -3,7 +3,7 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Flowy API Observability",
+  title: "Relay",
   description: "API proxy gateway with observability, rate limiting, and KPIs",
 };
 
